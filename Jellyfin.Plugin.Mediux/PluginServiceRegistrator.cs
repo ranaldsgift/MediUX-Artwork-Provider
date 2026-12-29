@@ -16,14 +16,13 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
     /// <inheritdoc />
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
-        serviceCollection.AddTransient<MediuxAuthHandler>();
         serviceCollection.AddHttpClient(Plugin.HttpClientName, client =>
             {
                 client.BaseAddress = new Uri(Plugin.ApiBaseUrl);
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("Jellyfin.Plugin.Mediux/1.0");
+                client.DefaultRequestHeaders.Accept.ParseAdd("*/*");
                 client.Timeout = TimeSpan.FromSeconds(60);
-            })
-            .AddHttpMessageHandler<MediuxAuthHandler>();
+            });
 
         serviceCollection.AddSingleton<MediuxApiClient>();
         serviceCollection.AddSingleton<MediuxSetBindingStore>();

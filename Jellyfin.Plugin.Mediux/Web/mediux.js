@@ -14,7 +14,6 @@ export default function (view) {
         Dashboard.showLoadingMsg();
         var page = this;
         ApiClient.getPluginConfiguration(MediuxConfig.pluginUniqueId).then(function (config) {
-            page.querySelector('#txtApiKey').value = config.ApiKey || '';
             page.querySelector('#selectDownloadQuality').value = config.DownloadQuality || 'optimized';
             page.querySelector('#chkMapAlbumArtToBox').checked = !!config.MapAlbumArtToBox;
             page.querySelector('#chkOnlyPrioritizedAuthors').checked = !!config.OnlyPrioritizedAuthors;
@@ -493,7 +492,6 @@ function saveConfig(page) {
     Dashboard.showLoadingMsg();
     ApiClient.getPluginConfiguration(MediuxConfig.pluginUniqueId).then(function (config) {
         var priorityList = page.querySelector('#authorPriorityList');
-        config.ApiKey = page.querySelector('#txtApiKey').value;
         config.PriorityCreators = collectCreators(page, '#authorPriorityList');
         config.ExcludedCreators = collectCreators(page, '#authorExcludedList');
         config.OnlyPrioritizedAuthors = page.querySelector('#chkOnlyPrioritizedAuthors').checked;

@@ -53,7 +53,12 @@ public sealed class MediuxImage
     public string? ModifiedOn { get; set; }
 
     /// <summary>
-    /// Gets or sets the language display name when present.
+    /// Gets or sets the original file extension, without a dot.
+    /// </summary>
+    public string? Extension { get; set; }
+
+    /// <summary>
+    /// Gets or sets the language code when present.
     /// </summary>
     public string? Language { get; set; }
 }

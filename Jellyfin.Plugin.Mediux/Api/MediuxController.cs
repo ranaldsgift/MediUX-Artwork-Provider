@@ -63,11 +63,6 @@ public class MediuxController : ControllerBase
             return NotFound();
         }
 
-        if (!_apiClient.HasApiKey)
-        {
-            return Ok(Array.Empty<SetBrowserDto>());
-        }
-
         IReadOnlyList<MediuxSet> sets;
         IReadOnlyList<MediuxSet>? prior = null;
         try
@@ -256,8 +251,8 @@ public class MediuxController : ControllerBase
                     SlotKind = img.Slot.Kind.ToString(),
                     SeasonNumber = img.Slot.SeasonNumber,
                     EpisodeNumber = img.Slot.EpisodeNumber,
-                    Url = _apiClient.BuildAssetUrl(img.AssetId, img.ModifiedOn),
-                    PreviewUrl = _apiClient.BuildPreviewUrl(img.AssetId, img.ModifiedOn, previewWidth),
+                    Url = _apiClient.BuildAssetUrl(img),
+                    PreviewUrl = _apiClient.BuildPreviewUrl(img, previewWidth),
                     Version = MediuxApiClient.FormatAssetVersion(img.ModifiedOn),
                     PreviewWidth = previewWidth,
                     Language = img.Language
