@@ -177,7 +177,7 @@
     }
 
     /**
-     * Resolve a captured Jellyfin item id to a Movie/Series id for MediUX sets.
+     * Resolve a captured Jellyfin item id to a Movie/Series/BoxSet id for MediUX sets.
      * Season/Episode → SeriesId; other types are not MediUX-valid.
      */
     function resolveMediuxBaseItem(rawItemId) {
@@ -196,7 +196,7 @@
             }
 
             var type = item.Type;
-            if (type === 'Movie' || type === 'Series') {
+            if (type === 'Movie' || type === 'Series' || type === 'BoxSet') {
                 return { valid: true, baseId: item.Id, mediaType: type };
             }
 
@@ -1987,7 +1987,7 @@
 
         var eligible = dialog.getAttribute('data-mediux-sets-eligible');
         if (eligible === 'false') {
-            root.innerHTML = '<div class="mediux-empty">Fanart Sets are only available for movies and series.</div>';
+            root.innerHTML = '<div class="mediux-empty">Fanart Sets are only available for movies, series and collections.</div>';
             return;
         }
 
@@ -1999,7 +1999,7 @@
                 return;
             }
 
-            root.innerHTML = '<div class="mediux-empty">Could not determine a valid movie or series for MediUX lookup.</div>';
+            root.innerHTML = '<div class="mediux-empty">Could not determine a valid movie, series or collection for MediUX lookup.</div>';
             return;
         }
 

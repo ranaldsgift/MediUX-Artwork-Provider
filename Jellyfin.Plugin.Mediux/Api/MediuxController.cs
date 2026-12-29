@@ -268,6 +268,12 @@ public class MediuxController : ControllerBase
         return item switch
         {
             Movie => await FetchMovieSetsWithPriorAsync(item, forceRefresh, cancellationToken).ConfigureAwait(false),
+            BoxSet when Plugin.Instance?.Configuration.EnableCollectionImages == true
+                => await _apiClient.GetCollectionSetsWithPriorAsync(
+                    item.Name,
+                    item.GetProviderId(MediaBrowser.Model.Entities.MetadataProvider.Tmdb),
+                    forceRefresh,
+                    cancellationToken).ConfigureAwait(false),
             Series series => await FetchShowSetsWithPriorAsync(series, forceRefresh, cancellationToken).ConfigureAwait(false),
             Season season when season.Series is not null
                 => await FetchShowSetsWithPriorAsync(season.Series, forceRefresh, cancellationToken).ConfigureAwait(false),

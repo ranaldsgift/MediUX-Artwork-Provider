@@ -33,6 +33,11 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool MapAlbumArtToBox { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether Jellyfin collections get artwork from MediUX collection sets.
+    /// </summary>
+    public bool EnableCollectionImages { get; set; }
+
+    /// <summary>
     /// Gets or sets the max number of simultaneous image downloads within a single set (1–16).
     /// </summary>
     public int SetDownloadConcurrency { get; set; } = 6;
@@ -51,7 +56,7 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>
     /// Gets or sets how many days MediUX fanart set-list responses stay cached (0 = always refetch).
     /// </summary>
-    public int SetListCacheDays { get; set; } = 1;
+    public int SetListCacheDays { get; set; } = 7;
 
     /// <summary>
     /// Gets or sets whether the Search Images modal restores the last Browse By selection from browser storage.

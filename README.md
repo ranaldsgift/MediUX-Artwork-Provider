@@ -22,8 +22,9 @@ The plugin will remember which set has been selected (either automatically or ma
 
 ## Features
 
-- Movie posters and backdrops
+- Movie posters and backdrops, including artwork from collection sets
 - Series posters and backdrops
+- Optional collection images, matched by TMDB id or collection name (enable **Get images for collections** in the plugin settings)
 - Season posters
 - Episode title cards
 - Logo and optional album art (Box)

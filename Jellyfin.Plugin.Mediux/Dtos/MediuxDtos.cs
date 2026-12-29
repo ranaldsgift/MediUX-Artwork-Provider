@@ -15,12 +15,40 @@ internal sealed class TitleDto
 
     [JsonPropertyName("externalIds")]
     public ExternalIdsDto? ExternalIds { get; set; }
+
+    /// <summary>Gets or sets the collection a movie belongs to.</summary>
+    [JsonPropertyName("collection")]
+    public CollectionRefDto? Collection { get; set; }
+}
+
+internal sealed class CollectionRefDto
+{
+    [JsonPropertyName("id")]
+    public long Id { get; set; }
 }
 
 internal sealed class ExternalIdsDto
 {
     [JsonPropertyName("tmdb")]
     public string? Tmdb { get; set; }
+}
+
+internal sealed class IndexChunkDto
+{
+    [JsonPropertyName("path")]
+    public string? Path { get; set; }
+}
+
+internal sealed class CollectionIndexDto
+{
+    [JsonPropertyName("id")]
+    public long Id { get; set; }
+
+    [JsonPropertyName("title")]
+    public string? Title { get; set; }
+
+    [JsonPropertyName("hasSets")]
+    public bool HasSets { get; set; }
 }
 
 internal sealed class SetDto
@@ -76,7 +104,7 @@ internal sealed class SetRefDto
     public long Id { get; set; }
 }
 
-internal sealed class MovieAssetsDto
+internal sealed class TitleAssetsDto
 {
     [JsonPropertyName("posters")]
     public List<AssetDto>? Posters { get; set; }
