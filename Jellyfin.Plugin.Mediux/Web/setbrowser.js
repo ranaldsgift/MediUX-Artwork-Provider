@@ -469,6 +469,11 @@
     }
 
     function getImagePreviewPath(img) {
+        // Logos have no JPEG rendition for the preview endpoint; load them directly.
+        if (img.slotKind === 'Logo') {
+            return null;
+        }
+
         if (window.ApiClient && img.assetId && img.version) {
             return window.ApiClient.getUrl('MediUX/Preview', {
                 assetId: img.assetId,

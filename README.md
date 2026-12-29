@@ -1,6 +1,6 @@
 # MediUX Artwork Provider Plugin
 
-This is a Jellyfin artwork provider plugin for fanart sets from [MediUX](https://mediux.pro/).
+This is a Jellyfin artwork provider plugin for fanart sets from [MediUX](https://mediux.io/).
 
 The plugin will automatically download fanart sets from MediUX based on your prioritized author list and your excluded author list. It will prioritize sets from authors at the top of your prioritized list while automatically excluding any sets from authors on your excluded list. If there are no sets from your prioritized authors for a given item, the plugin will prefer sets with the highest completeness and will prefer to download Season Posters and Titlecards from sets with the highest number of these items available.
 
@@ -27,7 +27,6 @@ The plugin will remember which set has been selected (either automatically or ma
 - Season posters
 - Episode title cards
 - Logo and optional album art (Box)
-- Configurable MediUX API key
 - Ordered **Author Priority** (highest complete set wins for preferred images)
 - Gap-fill from other complete/popular sets for missing image types
 - Sticky set bindings (preferred sets remembered after download)
@@ -36,7 +35,6 @@ The plugin will remember which set has been selected (either automatically or ma
 ## Requirements
 
 - Jellyfin **10.10.7** or **10.11.x** or **12**
-- MediUX beta API token
 
 ## Installation
 
@@ -47,7 +45,7 @@ The plugin will remember which set has been selected (either automatically or ma
 
 3. Go to the **Catalog** tab, find **MediUX**, and click **Install**
 4. Restart your Jellyfin server
-5. **Dashboard → Plugins → MediUX** → set your API Key (and other options)
+5. **Dashboard → Plugins → MediUX** → set your options
 6. For each library: manage library → image fetchers → enable **MediUX**
 
 ## Manual Installation

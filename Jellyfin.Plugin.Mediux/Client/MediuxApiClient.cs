@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Net;
-using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Jellyfin.Extensions.Json;
@@ -13,112 +12,15 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Mediux.Client;
 
 /// <summary>
-/// Client for the MediUX GraphQL API and asset CDN.
+/// Client for the MediUX public API and image CDN.
 /// </summary>
 public class MediuxApiClient
 {
-    private const string MovieSetsQuery = """
-        query getMovieItemSetsByTMDBID($tmdb_id: ID!) {
-          movies_by_id(id: $tmdb_id) {
-            id
-            movie_sets(
-              filter: {
-                _or: [
-                  { movie_poster: { id: { _neq: null } } }
-                  { movie_backdrop: { id: { _neq: null } } }
-                  { files: { file_type: { _in: ["album", "logo"] } } }
-                ]
-              }
-            ) {
-              id
-              set_title
-              user_created { username }
-              date_created
-              date_updated
-              popularity
-              popularity_global
-              movie_poster { id modified_on language { display_name } }
-              movie_backdrop { id modified_on language { display_name } }
-              files(filter: { file_type: { _in: ["album", "logo"] } }) {
-                id
-                file_type
-                modified_on
-                language { display_name }
-              }
-            }
-          }
-        }
-        """;
+    /// <summary>Longest server-requested wait that is honoured inline before failing the request.</summary>
+    private static readonly TimeSpan MaxRetryWait = TimeSpan.FromSeconds(60);
 
-    private const string ShowSetsQuery = """
-        query getShowItemSetsByTMDBID($tmdb_id: ID!) {
-          shows_by_id(id: $tmdb_id) {
-            id
-            show_sets(
-              filter: {
-                _or: [
-                  { show_poster: { id: { _nnull: true } } }
-                  { show_backdrop: { id: { _nnull: true } } }
-                  { season_posters: { id: { _nnull: true } } }
-                  { titlecards: { id: { _nnull: true } } }
-                  { files: { file_type: { _in: ["album", "logo"] } } }
-                ]
-              }
-            ) {
-              id
-              set_title
-              user_created { username }
-              date_created
-              date_updated
-              popularity
-              popularity_global
-              show_poster { id modified_on language { display_name } }
-              show_backdrop { id modified_on language { display_name } }
-              season_posters(filter: { season: { season_number: { _nnull: true } } }) {
-                season { season_number }
-                id
-                modified_on
-                language { display_name }
-              }
-              titlecards(
-                filter: {
-                  episode: {
-                    episode_number: { _nnull: true }
-                    season_id: { season_number: { _nnull: true } }
-                  }
-                }
-              ) {
-                id
-                modified_on
-                language { display_name }
-                episode {
-                  episode_number
-                  season_id { season_number }
-                }
-              }
-              files(filter: { file_type: { _in: ["album", "logo"] } }) {
-                id
-                file_type
-                modified_on
-                language { display_name }
-              }
-            }
-          }
-        }
-        """;
-
-    private const string ShowTvdbQuery = """
-        query findShowTMDBIDByTVDBID($tvdb_id: String!) {
-          shows(filter: { tvdb_id: { _eq: $tvdb_id } }) { id tvdb_id }
-        }
-        """;
-
-    private const string MovieTvdbQuery = """
-        query findMovieTMDBIDByTVDBID($tvdb_id: String!) {
-          movies(filter: { tvdb_id: { _eq: $tvdb_id } }) { id tvdb_id }
-        }
-        """;
-
+    /// <summary>Limits simultaneous API requests, since each show set needs its own request.</summary>
+    private readonly SemaphoreSlim _requestLimiter = new(4);
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IServerConfigurationManager _config;
     private readonly IFileSystem _fileSystem;
@@ -140,23 +42,6 @@ public class MediuxApiClient
     }
 
     /// <summary>
-    /// Gets a value indicating whether an API key is configured.
-    /// </summary>
-    public bool HasApiKey
-    {
-        get
-        {
-            var has = !string.IsNullOrWhiteSpace(Plugin.Instance?.Configuration.ApiKey);
-            if (!has)
-            {
-                _logger.LogDebug("MediUX: No API key configured");
-            }
-
-            return has;
-        }
-    }
-
-    /// <summary>
     /// Resolves a TMDB id from a TVDB id for shows.
     /// </summary>
     public async Task<string?> ResolveShowTmdbIdFromTvdbAsync(string tvdbId, CancellationToken cancellationToken)
@@ -168,12 +53,8 @@ public class MediuxApiClient
             return cached;
         }
 
-        var data = await PostGraphQlAsync<TvdbLookupData>(
-            ShowTvdbQuery,
-            new { tvdb_id = tvdbId },
-            cancellationToken).ConfigureAwait(false);
-
-        var id = data?.Shows?.FirstOrDefault()?.Id;
+        var title = await LookupTitleAsync("shows", "tvdb", tvdbId, cancellationToken).ConfigureAwait(false);
+        var id = title?.ExternalIds?.Tmdb;
         _logger.LogDebug("MediUX: TVDB show {TvdbId} -> TMDB {TmdbId} (API)", tvdbId, id ?? "(not found)");
         await WriteCacheAsync(cachePath, id ?? string.Empty, cancellationToken).ConfigureAwait(false);
         return string.IsNullOrEmpty(id) ? null : id;
@@ -191,12 +72,8 @@ public class MediuxApiClient
             return cached;
         }
 
-        var data = await PostGraphQlAsync<MovieTvdbLookupData>(
-            MovieTvdbQuery,
-            new { tvdb_id = tvdbId },
-            cancellationToken).ConfigureAwait(false);
-
-        var id = data?.Movies?.FirstOrDefault()?.Id;
+        var title = await LookupTitleAsync("movies", "tvdb", tvdbId, cancellationToken).ConfigureAwait(false);
+        var id = title?.ExternalIds?.Tmdb;
         _logger.LogDebug("MediUX: TVDB movie {TvdbId} -> TMDB {TmdbId} (API)", tvdbId, id ?? "(not found)");
         await WriteCacheAsync(cachePath, id ?? string.Empty, cancellationToken).ConfigureAwait(false);
         return string.IsNullOrEmpty(id) ? null : id;
@@ -245,12 +122,7 @@ public class MediuxApiClient
         try
         {
             _logger.LogDebug("MediUX: Fetching movie sets for TMDB {TmdbId} (forceRefresh={Force})", tmdbId, forceRefresh);
-            var data = await PostGraphQlAsync<MovieSetsData>(
-                MovieSetsQuery,
-                new { tmdb_id = tmdbId },
-                cancellationToken).ConfigureAwait(false);
-
-            var sets = MapMovieSets(data?.MoviesById?.MovieSets);
+            var sets = await FetchMovieSetsAsync(tmdbId, cancellationToken).ConfigureAwait(false);
             _logger.LogInformation("MediUX: Movie {TmdbId} found {Count} sets with {ImageCount} total images",
                 tmdbId, sets.Count, sets.Sum(s => s.Images.Count));
 
@@ -313,12 +185,7 @@ public class MediuxApiClient
         try
         {
             _logger.LogDebug("MediUX: Fetching show sets for TMDB {TmdbId} (forceRefresh={Force})", tmdbId, forceRefresh);
-            var data = await PostGraphQlAsync<ShowSetsData>(
-                ShowSetsQuery,
-                new { tmdb_id = tmdbId },
-                cancellationToken).ConfigureAwait(false);
-
-            var sets = MapShowSets(data?.ShowsById?.ShowSets);
+            var sets = await FetchShowSetsAsync(tmdbId, cancellationToken).ConfigureAwait(false);
             _logger.LogInformation("MediUX: Show {TmdbId} found {Count} sets with {ImageCount} total images",
                 tmdbId, sets.Count, sets.Sum(s => s.Images.Count));
 
@@ -341,46 +208,40 @@ public class MediuxApiClient
     /// <summary>
     /// Builds an asset download URL for the configured quality.
     /// </summary>
-    public string BuildAssetUrl(string assetId, string? modifiedOn)
-        => BuildAssetUrlFromVersion(assetId, FormatAssetVersion(modifiedOn));
-
-    /// <summary>
-    /// Builds an asset download URL using a pre-formatted cache version string.
-    /// </summary>
-    public string BuildAssetUrlFromVersion(string assetId, string version)
+    public string BuildAssetUrl(MediuxImage image)
     {
+        // Logos always use the original, since they have no JPEG rendition.
         var quality = Plugin.Instance?.Configuration.DownloadQuality ?? "optimized";
-        var builder = new StringBuilder();
-        builder.Append(Plugin.ApiBaseUrl);
-        builder.Append("/assets/");
-        builder.Append(assetId);
-        builder.Append("?v=");
-        builder.Append(version);
-        if (string.Equals(quality, "optimized", StringComparison.OrdinalIgnoreCase))
-        {
-            builder.Append("&key=jpg");
-        }
+        var useOriginal = image.Slot.Kind == ImageSlotKind.Logo
+            || !string.Equals(quality, "optimized", StringComparison.OrdinalIgnoreCase);
 
-        return builder.ToString();
+        // Set lists cached by older plugin versions have no extension.
+        return useOriginal && !string.IsNullOrEmpty(image.Extension)
+            ? $"{Plugin.ImageBaseUrl}/assets/original/{image.AssetId}.{image.Extension}"
+            : BuildPreviewSourceUrl(image.AssetId);
     }
 
     /// <summary>
     /// Builds a CDN URL for preview generation (always requests JPEG for Skia compatibility).
     /// </summary>
-    public string BuildPreviewSourceUrl(string assetId, string version)
-        => string.Create(
-            CultureInfo.InvariantCulture,
-            $"{Plugin.ApiBaseUrl}/assets/{assetId}?v={version}&key=jpg");
+    public string BuildPreviewSourceUrl(string assetId)
+        => $"{Plugin.ImageBaseUrl}/assets/jpg/{Uri.EscapeDataString(assetId)}.jpg";
 
     /// <summary>
     /// Builds a relative Jellyfin API URL for a cached preview thumbnail.
     /// </summary>
-    public string BuildPreviewUrl(string assetId, string? modifiedOn, int maxWidth)
+    public string BuildPreviewUrl(MediuxImage image, int maxWidth)
     {
-        var version = FormatAssetVersion(modifiedOn);
+        if (image.Slot.Kind == ImageSlotKind.Logo)
+        {
+            // Logos have no JPEG rendition to build a preview from, so use the CDN thumbnail.
+            return $"{Plugin.ImageBaseUrl}/assets/w300/{image.AssetId}.avif";
+        }
+
+        var version = FormatAssetVersion(image.ModifiedOn);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"/MediUX/Preview?assetId={Uri.EscapeDataString(assetId)}&v={Uri.EscapeDataString(version)}&w={maxWidth}");
+            $"/MediUX/Preview?assetId={Uri.EscapeDataString(image.AssetId)}&v={Uri.EscapeDataString(version)}&w={maxWidth}");
     }
 
     /// <summary>
@@ -406,235 +267,195 @@ public class MediuxApiClient
         return client.GetAsync(new Uri(url), cancellationToken);
     }
 
-    private async Task<T?> PostGraphQlAsync<T>(string query, object variables, CancellationToken cancellationToken) where T : class
+    private async Task<T?> GetApiAsync<T>(string path, CancellationToken cancellationToken) where T : class
     {
-        if (!HasApiKey)
-        {
-            return default;
-        }
-
-        var client = _httpClientFactory.CreateClient(Plugin.HttpClientName);
-
-        var requestUri = new Uri(Plugin.ApiBaseUrl + "/graphql");
-        _logger.LogDebug("MediUX: POST {Uri}", requestUri);
-
-        using var request = new HttpRequestMessage(HttpMethod.Post, requestUri)
-        {
-            Content = JsonContent.Create(new { query, variables }, options: JsonDefaults.Options)
-        };
-
-        HttpResponseMessage response;
+        await _requestLimiter.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "MediUX: HTTP request to {Uri} failed", requestUri);
-            throw;
-        }
+            var client = _httpClientFactory.CreateClient(Plugin.HttpClientName);
+            var requestUri = new Uri(Plugin.ApiBaseUrl + path);
+            _logger.LogDebug("MediUX: GET {Uri}", requestUri);
 
-        using (response)
-        {
-            var statusCode = response.StatusCode;
-            if (!response.IsSuccessStatusCode)
+            var response = await client.GetAsync(requestUri, cancellationToken).ConfigureAwait(false);
+            if (response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable
+                && GetRetryWait(response) is { } wait
+                && wait <= MaxRetryWait)
             {
-                var body = string.Empty;
-                try
+                _logger.LogWarning("MediUX: API asked to slow down, retrying in {Seconds}s", wait.TotalSeconds);
+                response.Dispose();
+                await Task.Delay(wait, cancellationToken).ConfigureAwait(false);
+                response = await client.GetAsync(requestUri, cancellationToken).ConfigureAwait(false);
+            }
+
+            using (response)
+            {
+                var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode)
                 {
-                    body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                    _logger.LogDebug(
+                        "MediUX: {Uri} returned HTTP {StatusCode}: {Body}",
+                        requestUri,
+                        (int)response.StatusCode,
+                        body.Length > 500 ? body[..500] : body);
+                    response.EnsureSuccessStatusCode();
                 }
-                catch
-                {
-                    // ignore read errors for diagnostic body
-                }
 
-                _logger.LogWarning("MediUX: GraphQL returned HTTP {StatusCode}: {Body}", (int)statusCode, body.Length > 500 ? body[..500] : body);
-                response.EnsureSuccessStatusCode();
+                return JsonSerializer.Deserialize<ApiResponse<T>>(body, JsonDefaults.Options)?.Data;
             }
-
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-
-            // Read the raw response for debugging
-            using var memStream = new MemoryStream();
-            await stream.CopyToAsync(memStream, cancellationToken).ConfigureAwait(false);
-            var rawBytes = memStream.ToArray();
-
-            if (_logger.IsEnabled(LogLevel.Debug))
-            {
-                var rawJson = Encoding.UTF8.GetString(rawBytes);
-                _logger.LogDebug("MediUX: GraphQL raw response ({Length} bytes): {Json}",
-                    rawBytes.Length,
-                    rawJson.Length > 2000 ? rawJson[..2000] + "..." : rawJson);
-            }
-
-            var payload = JsonSerializer.Deserialize<GraphQlResponse<T>>(rawBytes, JsonDefaults.Options);
-
-            if (payload?.Errors is { Count: > 0 })
-            {
-                var message = string.Join("; ", payload.Errors.Select(e => e.Message));
-                _logger.LogWarning("MediUX: GraphQL errors: {Message}", message);
-            }
-
-            if (payload?.Data is null)
-            {
-                _logger.LogWarning("MediUX: GraphQL response had null data");
-            }
-
-            return payload is null ? default : payload.Data;
+        }
+        finally
+        {
+            _requestLimiter.Release();
         }
     }
 
-    private static List<MediuxSet> MapMovieSets(List<MovieSetDto>? dtos)
+    private static TimeSpan? GetRetryWait(HttpResponseMessage response)
     {
-        if (dtos is null || dtos.Count == 0)
+        var retryAfter = response.Headers.RetryAfter;
+        var wait = retryAfter?.Delta ?? (retryAfter?.Date - DateTimeOffset.UtcNow);
+        return wait < TimeSpan.Zero ? TimeSpan.Zero : wait;
+    }
+
+    /// <summary>
+    /// Finds a title by external id. The API redirects to the title, or returns 404 when it has none.
+    /// </summary>
+    private async Task<TitleDto?> LookupTitleAsync(string family, string provider, string id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await GetApiAsync<TitleDto>($"/{family}/{provider}/{Uri.EscapeDataString(id)}", cancellationToken).ConfigureAwait(false);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+    }
+
+    private async Task<List<MediuxSet>> FetchMovieSetsAsync(string tmdbId, CancellationToken cancellationToken)
+    {
+        var title = await LookupTitleAsync("movies", "tmdb", tmdbId, cancellationToken).ConfigureAwait(false);
+        if (title is null)
         {
             return [];
         }
 
+        var sets = await GetApiAsync<List<SetDto>>($"/movies/{title.Id}/sets", cancellationToken).ConfigureAwait(false);
+        if (sets is null || sets.Count == 0)
+        {
+            return [];
+        }
+
+        var assets = await GetApiAsync<MovieAssetsDto>($"/movies/{title.Id}/assets", cancellationToken).ConfigureAwait(false);
+        return MapMovieSets(sets, assets);
+    }
+
+    private async Task<List<MediuxSet>> FetchShowSetsAsync(string tmdbId, CancellationToken cancellationToken)
+    {
+        var title = await LookupTitleAsync("shows", "tmdb", tmdbId, cancellationToken).ConfigureAwait(false);
+        if (title is null)
+        {
+            return [];
+        }
+
+        // Season posters and title cards are only available from each set's own details.
+        var sets = await GetApiAsync<List<SetDto>>($"/shows/{title.Id}/sets", cancellationToken).ConfigureAwait(false) ?? [];
+        var details = await Task.WhenAll(sets.Select(s => FetchShowSetAsync(s.Id, cancellationToken))).ConfigureAwait(false);
+        return MapShowSets(details);
+    }
+
+    private async Task<SetDto?> FetchShowSetAsync(long setId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await GetApiAsync<SetDto>($"/show-set/{setId}", cancellationToken).ConfigureAwait(false);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
+        {
+            // Removed since the set list was built.
+            return null;
+        }
+    }
+
+    private static List<MediuxSet> MapMovieSets(List<SetDto> dtos, MovieAssetsDto? assets)
+    {
         var result = new List<MediuxSet>(dtos.Count);
         foreach (var dto in dtos)
         {
-            if (string.IsNullOrEmpty(dto.Id))
-            {
-                continue;
-            }
+            // The asset list also holds collection set artwork, which matches none of the movie's own sets.
+            AssetDto? Find(List<AssetDto>? list)
+                => list?.FirstOrDefault(a => a.Set?.Id == dto.Id);
 
             var images = new List<MediuxImage>();
-            AddAsset(images, dto.MoviePoster, new ImageSlot(ImageSlotKind.Primary));
-            AddAsset(images, dto.MovieBackdrop, new ImageSlot(ImageSlotKind.Backdrop));
-            AddAlbumAndLogoFiles(images, dto.Files);
-
-            result.Add(new MediuxSet
-            {
-                Id = dto.Id,
-                SetTitle = dto.SetTitle ?? string.Empty,
-                Username = dto.UserCreated?.Username ?? string.Empty,
-                Popularity = dto.Popularity ?? 0,
-                PopularityGlobal = dto.PopularityGlobal ?? 0,
-                DateUpdated = ParseDate(dto.DateUpdated),
-                Images = images
-            });
+            AddAsset(images, Find(assets?.Posters), new ImageSlot(ImageSlotKind.Primary));
+            AddAsset(images, Find(assets?.Backdrops), new ImageSlot(ImageSlotKind.Backdrop));
+            AddAsset(images, Find(assets?.Logos), new ImageSlot(ImageSlotKind.Logo));
+            AddAsset(images, Find(assets?.SquareArts), new ImageSlot(ImageSlotKind.AlbumArt));
+            AddSet(result, dto, images);
         }
 
         return result;
     }
 
-    private static List<MediuxSet> MapShowSets(List<ShowSetDto>? dtos)
+    private static List<MediuxSet> MapShowSets(IEnumerable<SetDto?> dtos)
     {
-        if (dtos is null || dtos.Count == 0)
-        {
-            return [];
-        }
-
-        var result = new List<MediuxSet>(dtos.Count);
+        var result = new List<MediuxSet>();
         foreach (var dto in dtos)
         {
-            if (string.IsNullOrEmpty(dto.Id))
+            if (dto?.Show is not { } show)
             {
                 continue;
             }
 
             var images = new List<MediuxImage>();
-            AddAsset(images, dto.ShowPoster, new ImageSlot(ImageSlotKind.Primary));
-            AddAsset(images, dto.ShowBackdrop, new ImageSlot(ImageSlotKind.Backdrop));
+            AddAsset(images, show.Poster, new ImageSlot(ImageSlotKind.Primary));
+            AddAsset(images, show.Backdrop, new ImageSlot(ImageSlotKind.Backdrop));
 
-            if (dto.SeasonPosters is not null)
+            foreach (var season in show.Seasons ?? [])
             {
-                foreach (var seasonPoster in dto.SeasonPosters)
+                if (season.SeasonNumber is not int seasonNumber)
                 {
-                    if (seasonPoster.Season?.SeasonNumber is not int seasonNumber || string.IsNullOrEmpty(seasonPoster.Id))
-                    {
-                        continue;
-                    }
+                    continue;
+                }
 
-                    images.Add(new MediuxImage
+                AddAsset(images, season.Poster, new ImageSlot(ImageSlotKind.SeasonPrimary, seasonNumber));
+                foreach (var episode in season.Episodes ?? [])
+                {
+                    if (episode.EpisodeNumber is int episodeNumber)
                     {
-                        AssetId = seasonPoster.Id,
-                        Slot = new ImageSlot(ImageSlotKind.SeasonPrimary, seasonNumber),
-                        ModifiedOn = seasonPoster.ModifiedOn,
-                        Language = seasonPoster.Language?.DisplayName
-                    });
+                        AddAsset(images, episode.Titlecard, new ImageSlot(ImageSlotKind.EpisodeTitleCard, seasonNumber, episodeNumber));
+                    }
                 }
             }
 
-            if (dto.Titlecards is not null)
-            {
-                foreach (var card in dto.Titlecards)
-                {
-                    var seasonNumber = card.Episode?.SeasonId?.SeasonNumber;
-                    var episodeNumber = card.Episode?.EpisodeNumber;
-                    if (seasonNumber is null || episodeNumber is null || string.IsNullOrEmpty(card.Id))
-                    {
-                        continue;
-                    }
-
-                    images.Add(new MediuxImage
-                    {
-                        AssetId = card.Id,
-                        Slot = new ImageSlot(ImageSlotKind.EpisodeTitleCard, seasonNumber, episodeNumber),
-                        ModifiedOn = card.ModifiedOn,
-                        Language = card.Language?.DisplayName
-                    });
-                }
-            }
-
-            AddAlbumAndLogoFiles(images, dto.Files);
-
-            result.Add(new MediuxSet
-            {
-                Id = dto.Id,
-                SetTitle = dto.SetTitle ?? string.Empty,
-                Username = dto.UserCreated?.Username ?? string.Empty,
-                Popularity = dto.Popularity ?? 0,
-                PopularityGlobal = dto.PopularityGlobal ?? 0,
-                DateUpdated = ParseDate(dto.DateUpdated),
-                Images = images
-            });
+            AddAsset(images, show.Logo, new ImageSlot(ImageSlotKind.Logo));
+            AddAsset(images, show.SquareArt, new ImageSlot(ImageSlotKind.AlbumArt));
+            AddSet(result, dto, images);
         }
 
         return result;
     }
 
-    private static void AddAlbumAndLogoFiles(List<MediuxImage> images, List<FileAssetDto>? files)
+    private static void AddSet(List<MediuxSet> sets, SetDto dto, List<MediuxImage> images)
     {
-        if (files is null || files.Count == 0)
+        if (images.Count == 0)
         {
             return;
         }
 
-        foreach (var file in files)
+        sets.Add(new MediuxSet
         {
-            if (string.IsNullOrEmpty(file.Id) || string.IsNullOrEmpty(file.FileType))
-            {
-                continue;
-            }
-
-            ImageSlotKind? kind = file.FileType.Equals("logo", StringComparison.OrdinalIgnoreCase)
-                ? ImageSlotKind.Logo
-                : file.FileType.Equals("album", StringComparison.OrdinalIgnoreCase)
-                    ? ImageSlotKind.AlbumArt
-                    : null;
-
-            if (kind is null)
-            {
-                continue;
-            }
-
-            images.Add(new MediuxImage
-            {
-                AssetId = file.Id,
-                Slot = new ImageSlot(kind.Value),
-                ModifiedOn = file.ModifiedOn,
-                Language = file.Language?.DisplayName
-            });
-        }
+            Id = dto.Id.ToString(CultureInfo.InvariantCulture),
+            SetTitle = dto.Title ?? string.Empty,
+            Username = dto.Creator?.Username ?? string.Empty,
+            Popularity = dto.DownloadAverage ?? 0,
+            DateUpdated = ParseDate(dto.UpdatedAt),
+            Images = images
+        });
     }
 
-    private static void AddAsset(List<MediuxImage> images, List<AssetDto>? assets, ImageSlot slot)
+    private static void AddAsset(List<MediuxImage> images, AssetDto? asset, ImageSlot slot)
     {
-        var asset = assets?.FirstOrDefault();
-        if (asset?.Id is null)
+        if (string.IsNullOrEmpty(asset?.Id))
         {
             return;
         }
@@ -643,8 +464,9 @@ public class MediuxApiClient
         {
             AssetId = asset.Id,
             Slot = slot,
-            ModifiedOn = asset.ModifiedOn,
-            Language = asset.Language?.DisplayName
+            ModifiedOn = asset.UpdatedAt,
+            Extension = asset.Extension,
+            Language = asset.Language
         });
     }
 

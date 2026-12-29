@@ -43,12 +43,6 @@ public class MediuxArtworkService
     {
         _logger.LogDebug("MediUX: GetMovieImagesAsync called for {Name} (Id={Id})", item.Name, item.Id);
 
-        if (!_apiClient.HasApiKey)
-        {
-            _logger.LogDebug("MediUX: Skipping movie {Name} - no API key", item.Name);
-            return [];
-        }
-
         var tmdbId = await ResolveMovieTmdbIdAsync(item, cancellationToken).ConfigureAwait(false);
         if (string.IsNullOrEmpty(tmdbId))
         {
@@ -98,11 +92,6 @@ public class MediuxArtworkService
     {
         _logger.LogDebug("MediUX: GetSeriesImagesAsync called for {Name}", series.Name);
 
-        if (!_apiClient.HasApiKey)
-        {
-            return [];
-        }
-
         var tmdbId = await ResolveShowTmdbIdAsync(series, cancellationToken).ConfigureAwait(false);
         if (string.IsNullOrEmpty(tmdbId))
         {
@@ -148,7 +137,7 @@ public class MediuxArtworkService
     {
         _logger.LogDebug("MediUX: GetSeasonImagesAsync called for {Name} S{SeasonNum}", season.SeriesName, season.IndexNumber);
 
-        if (!_apiClient.HasApiKey || season.IndexNumber is null)
+        if (season.IndexNumber is null)
         {
             return [];
         }
@@ -201,7 +190,7 @@ public class MediuxArtworkService
     {
         _logger.LogDebug("MediUX: GetEpisodeImagesAsync called for {Name} S{S}E{E}", episode.SeriesName, episode.ParentIndexNumber, episode.IndexNumber);
 
-        if (!_apiClient.HasApiKey || episode.ParentIndexNumber is null || episode.IndexNumber is null)
+        if (episode.ParentIndexNumber is null || episode.IndexNumber is null)
         {
             return [];
         }
@@ -478,9 +467,9 @@ public class MediuxArtworkService
     {
         var slot = selected.Image.Slot;
         var (type, width, height) = MapType(slot.Kind);
-        var url = _apiClient.BuildAssetUrl(selected.Image.AssetId, selected.Image.ModifiedOn);
+        var url = _apiClient.BuildAssetUrl(selected.Image);
         var previewWidth = MediuxPreviewSizes.GetMaxWidth(slot.Kind);
-        var previewUrl = _apiClient.BuildPreviewUrl(selected.Image.AssetId, selected.Image.ModifiedOn, previewWidth);
+        var previewUrl = _apiClient.BuildPreviewUrl(selected.Image, previewWidth);
         var providerName = string.IsNullOrEmpty(selected.SourceSet.Username)
             ? "MediUX"
             : "MediUX - " + selected.SourceSet.Username;
@@ -525,9 +514,9 @@ public class MediuxArtworkService
 
             var (type, width, height) = MapType(slot.Kind);
 
-            var url = _apiClient.BuildAssetUrl(selected.Image.AssetId, selected.Image.ModifiedOn);
+            var url = _apiClient.BuildAssetUrl(selected.Image);
             var previewWidth = MediuxPreviewSizes.GetMaxWidth(slot.Kind);
-            var previewUrl = _apiClient.BuildPreviewUrl(selected.Image.AssetId, selected.Image.ModifiedOn, previewWidth);
+            var previewUrl = _apiClient.BuildPreviewUrl(selected.Image, previewWidth);
             var providerName = string.IsNullOrEmpty(selected.SourceSet.Username)
                 ? "MediUX"
                 : "MediUX - " + selected.SourceSet.Username;
@@ -560,7 +549,8 @@ public class MediuxArtworkService
     private static string? NormalizeLanguage(string? language)
     {
         if (string.IsNullOrWhiteSpace(language) ||
-            string.Equals(language, "00", StringComparison.OrdinalIgnoreCase))
+            string.Equals(language, "00", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(language, "xx", StringComparison.OrdinalIgnoreCase))
         {
             return null;
         }

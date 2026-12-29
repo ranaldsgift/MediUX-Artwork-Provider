@@ -8,11 +8,6 @@ namespace Jellyfin.Plugin.Mediux.Configuration;
 public class PluginConfiguration : BasePluginConfiguration
 {
     /// <summary>
-    /// Gets or sets the MediUX API bearer token.
-    /// </summary>
-    public string ApiKey { get; set; } = string.Empty;
-
-    /// <summary>
     /// Gets or sets priority creator usernames, one per line or comma-separated (highest first).
     /// </summary>
     public string PriorityCreators { get; set; } = string.Empty;

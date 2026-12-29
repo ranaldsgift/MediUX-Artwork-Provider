@@ -17,7 +17,12 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     /// <summary>
     /// MediUX API base URL.
     /// </summary>
-    public const string ApiBaseUrl = "https://images.mediux.io";
+    public const string ApiBaseUrl = "https://api.mediux.io";
+
+    /// <summary>
+    /// MediUX image CDN base URL.
+    /// </summary>
+    public const string ImageBaseUrl = "https://img.mediux.io";
 
     /// <summary>
     /// Named HTTP client used for MediUX requests.

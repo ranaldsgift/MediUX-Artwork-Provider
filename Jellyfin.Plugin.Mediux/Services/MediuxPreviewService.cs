@@ -64,7 +64,7 @@ public class MediuxPreviewService
 
         Directory.CreateDirectory(PreviewCacheDirectory);
 
-        var sourceUrl = _apiClient.BuildPreviewSourceUrl(assetId, version);
+        var sourceUrl = _apiClient.BuildPreviewSourceUrl(assetId);
         string? tempPath = null;
 
         try

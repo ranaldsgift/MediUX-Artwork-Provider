@@ -80,13 +80,6 @@ public sealed class UpdateUndesiredImagesTask : IScheduledTask
             return;
         }
 
-        if (!_apiClient.HasApiKey)
-        {
-            _logger.LogWarning("MediUX: Update Undesired Images skipped (no API key)");
-            progress.Report(100);
-            return;
-        }
-
         var entries = _bindingStore.GetEntriesNeedingUpgrade(config);
         if (entries.Count == 0)
         {
@@ -308,7 +301,7 @@ public sealed class UpdateUndesiredImagesTask : IScheduledTask
         }
 
         var imageType = MapImageType(image.Slot.Kind);
-        var url = _apiClient.BuildAssetUrl(image.AssetId, image.ModifiedOn);
+        var url = _apiClient.BuildAssetUrl(image);
         await _providerManager.SaveImage(target, url, imageType, null, cancellationToken).ConfigureAwait(false);
         await target.UpdateToRepositoryAsync(ItemUpdateType.ImageUpdate, cancellationToken).ConfigureAwait(false);
         _logger.LogInformation(
