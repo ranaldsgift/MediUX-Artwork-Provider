@@ -11,7 +11,7 @@
                 "version": "1.0.1.5",
                 "changelog": "Jellyfin 10.11+ build. Uses the mediux.io API, adds collection sets and collection images.",
                 "targetAbi": "10.11.0.0",
-                "sourceUrl": "https://github.com/Simon-Eklundh/MediUX-Artwork-Provider/releases/download/v1.0.1.5/Jellyfin.Plugin.Mediux_10.11_collection-features.zip",
+                "sourceUrl": "https://github.com/Simon-Eklundh/MediUX-Artwork-Provider/releases/download/v1.0.1.5/Jellyfin.Plugin.Mediux_10.11.zip",
                 "checksum": "BECF35A795E5D5611A4C85F4099B95BA",
                 "timestamp": "2026-12-29T15:00:00Z"
             },
@@ -19,7 +19,7 @@
                 "version": "1.0.1.4",
                 "changelog": "Jellyfin 10.10.7 build. Uses the mediux.io API, adds collection sets and collection images.",
                 "targetAbi": "10.10.7.0",
-                "sourceUrl": "https://github.com/Simon-Eklundh/MediUX-Artwork-Provider/releases/download/v1.0.1.5/Jellyfin.Plugin.Mediux_10.10.7_collection-features.zip",
+                "sourceUrl": "https://github.com/Simon-Eklundh/MediUX-Artwork-Provider/releases/download/v1.0.1.5/Jellyfin.Plugin.Mediux_10.11.zip",
                 "checksum": "0CDD65C3EA291B79B5B754401DB90371",
                 "timestamp": "2026-12-29T15:00:00Z"
             }
