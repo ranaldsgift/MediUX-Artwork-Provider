@@ -22,8 +22,9 @@ The plugin will remember which set has been selected (either automatically or ma
 
 ## Features
 
-- Movie posters and backdrops
+- Movie posters and backdrops, including artwork from collection sets
 - Series posters and backdrops
+- Optional collection images, matched by TMDB id or collection name (enable **Get images for collections** in the plugin settings)
 - Season posters
 - Episode title cards
 - Logo and optional album art (Box)
@@ -41,7 +42,7 @@ The plugin will remember which set has been selected (either automatically or ma
 1. In Jellyfin, go to **Dashboard → Plugins → Manage Repositories (top right corner)**
 2. Click **➕** and add the repository:
 
-   `https://raw.githubusercontent.com/ranaldsgift/MediUX-Artwork-Provider/master/manifest.json`
+   `https://raw.githubusercontent.com/Simon-Eklundh/MediUX-Artwork-Provider/collection-features/manifest.json`
 
 3. Go to the **Catalog** tab, find **MediUX**, and click **Install**
 4. Restart your Jellyfin server

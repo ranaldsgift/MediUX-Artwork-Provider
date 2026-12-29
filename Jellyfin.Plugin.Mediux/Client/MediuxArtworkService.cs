@@ -56,6 +56,24 @@ public class MediuxArtworkService
         sets = ApplyAuthorFilters(sets);
         _logger.LogDebug("MediUX: Movie {Name} (TMDB {TmdbId}): {SetCount} sets available", item.Name, tmdbId, sets.Count);
 
+        return SelectTitleImages(item, sets);
+    }
+
+    /// <summary>
+    /// Gets selected remote images for a collection (box set).
+    /// </summary>
+    public async Task<IReadOnlyList<RemoteImageInfo>> GetCollectionImagesAsync(BaseItem item, CancellationToken cancellationToken)
+    {
+        var (sets, _) = await _apiClient.GetCollectionSetsWithPriorAsync(
+            item.Name,
+            item.GetProviderId(MetadataProvider.Tmdb),
+            forceRefresh: false,
+            cancellationToken).ConfigureAwait(false);
+        return SelectTitleImages(item, ApplyAuthorFilters(sets));
+    }
+
+    private IReadOnlyList<RemoteImageInfo> SelectTitleImages(BaseItem item, IReadOnlyList<MediuxSet> sets)
+    {
         if (sets.Count == 0)
         {
             return [];
@@ -81,7 +99,7 @@ public class MediuxArtworkService
             seasonFilter: null,
             episodeFilter: null,
             providerKey: MediuxSetBindingStore.GetProviderKey(item));
-        _logger.LogInformation("MediUX: Movie {Name}: returning {Count} remote images", item.Name, result.Count);
+        _logger.LogInformation("MediUX: {Name}: returning {Count} remote images", item.Name, result.Count);
         return result;
     }
 

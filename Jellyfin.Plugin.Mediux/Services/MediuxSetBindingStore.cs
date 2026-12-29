@@ -36,10 +36,16 @@ public sealed class MediuxSetBindingStore
     }
 
     /// <summary>
-    /// Builds a provider key for sticky bindings: tmdb:{id} or tvdb:{id}.
+    /// Builds a provider key for sticky bindings: tmdb:{id}, tvdb:{id} or boxset:{itemId}.
     /// </summary>
     public static string? GetProviderKey(MediaBrowser.Controller.Entities.BaseItem item)
     {
+        // TMDB collection ids overlap with movie ids, and collections matched by name have none.
+        if (item is MediaBrowser.Controller.Entities.Movies.BoxSet)
+        {
+            return "boxset:" + item.Id.ToString("N");
+        }
+
         var tmdb = item.GetProviderId(MetadataProvider.Tmdb);
         if (!string.IsNullOrWhiteSpace(tmdb))
         {

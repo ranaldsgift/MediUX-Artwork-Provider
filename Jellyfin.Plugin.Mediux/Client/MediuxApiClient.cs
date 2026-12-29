@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Jellyfin.Extensions.Json;
@@ -21,6 +22,9 @@ public class MediuxApiClient
 
     /// <summary>Limits simultaneous API requests, since each show set needs its own request.</summary>
     private readonly SemaphoreSlim _requestLimiter = new(4);
+
+    /// <summary>Lets concurrent collection lookups share one download of the collection index.</summary>
+    private readonly SemaphoreSlim _collectionIndexLock = new(1);
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IServerConfigurationManager _config;
     private readonly IFileSystem _fileSystem;
@@ -206,6 +210,39 @@ public class MediuxApiClient
     }
 
     /// <summary>
+    /// Gets a collection's own sets and the prior cache snapshot, by TMDB collection id or else by name.
+    /// </summary>
+    public async Task<(IReadOnlyList<MediuxSet> Sets, IReadOnlyList<MediuxSet>? Prior)> GetCollectionSetsWithPriorAsync(
+        string? name,
+        string? tmdbId,
+        bool forceRefresh,
+        CancellationToken cancellationToken)
+    {
+        var key = SHA256.HashData(Encoding.UTF8.GetBytes(tmdbId + "|" + CollectionMatcher.Normalize(name)));
+        var cachePath = GetCachePath("collections", Convert.ToHexString(key) + ".json");
+        var prior = TryReadCacheBytes(cachePath, out var priorBytes) ? DeserializeSets(priorBytes) : null;
+        if (!forceRefresh && TryGetFreshCacheBytes(cachePath, out var bytes))
+        {
+            return (DeserializeSets(bytes) ?? [], prior);
+        }
+
+        try
+        {
+            var sets = await FetchCollectionArtworkAsync(name, tmdbId, cancellationToken).ConfigureAwait(false);
+            _logger.LogInformation("MediUX: Collection {Name} found {Count} sets with {ImageCount} total images",
+                name, sets.Count, sets.Sum(s => s.Images.Count));
+
+            await WriteJsonCacheAsync(cachePath, sets, cancellationToken).ConfigureAwait(false);
+            return (sets, prior);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "MediUX: Error fetching sets for collection {Name}", name);
+            return (prior ?? [], prior);
+        }
+    }
+
+    /// <summary>
     /// Builds an asset download URL for the configured quality.
     /// </summary>
     public string BuildAssetUrl(MediuxImage image)
@@ -339,14 +376,93 @@ public class MediuxApiClient
             return [];
         }
 
-        var sets = await GetApiAsync<List<SetDto>>($"/movies/{title.Id}/sets", cancellationToken).ConfigureAwait(false);
-        if (sets is null || sets.Count == 0)
+        var movieSets = await GetApiAsync<List<SetDto>>($"/movies/{title.Id}/sets", cancellationToken).ConfigureAwait(false) ?? [];
+        var collectionSets = await FetchCollectionSetsAsync(title.Collection?.Id, cancellationToken).ConfigureAwait(false);
+        var sets = movieSets.Concat(collectionSets).DistinctBy(static s => s.Id).ToList();
+        if (sets.Count == 0)
         {
             return [];
         }
 
-        var assets = await GetApiAsync<MovieAssetsDto>($"/movies/{title.Id}/assets", cancellationToken).ConfigureAwait(false);
-        return MapMovieSets(sets, assets);
+        var assets = await GetApiAsync<TitleAssetsDto>($"/movies/{title.Id}/assets", cancellationToken).ConfigureAwait(false);
+        return MapTitleSets(sets, assets);
+    }
+
+    private async Task<List<SetDto>> FetchCollectionSetsAsync(long? collectionId, CancellationToken cancellationToken)
+    {
+        if (collectionId is null)
+        {
+            return [];
+        }
+
+        try
+        {
+            return await GetApiAsync<List<SetDto>>($"/collections/{collectionId}/sets", cancellationToken).ConfigureAwait(false) ?? [];
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
+        {
+            return [];
+        }
+    }
+
+    private async Task<List<MediuxSet>> FetchCollectionArtworkAsync(string? name, string? tmdbId, CancellationToken cancellationToken)
+    {
+        var title = string.IsNullOrWhiteSpace(tmdbId)
+            ? null
+            : await LookupTitleAsync("collections", "tmdb", tmdbId, cancellationToken).ConfigureAwait(false);
+
+        IEnumerable<long> collectionIds;
+        if (title is not null)
+        {
+            collectionIds = [title.Id];
+        }
+        else
+        {
+            var index = await GetCollectionIndexAsync(cancellationToken).ConfigureAwait(false);
+            var matches = CollectionMatcher.Match(name, index.Where(static c => c.HasSets), static c => c.Title);
+            _logger.LogDebug("MediUX: Collection {Name} matched: {Titles}", name, string.Join(", ", matches.Select(static m => m.Title)));
+            collectionIds = matches.Select(static m => m.Id);
+        }
+
+        var result = new List<MediuxSet>();
+        foreach (var id in collectionIds)
+        {
+            var sets = await FetchCollectionSetsAsync(id, cancellationToken).ConfigureAwait(false);
+            if (sets.Count > 0)
+            {
+                var assets = await GetApiAsync<TitleAssetsDto>($"/collections/{id}/assets", cancellationToken).ConfigureAwait(false);
+                result.AddRange(MapTitleSets(sets, assets));
+            }
+        }
+
+        return result.DistinctBy(static s => s.Id).ToList();
+    }
+
+    private async Task<List<CollectionIndexDto>> GetCollectionIndexAsync(CancellationToken cancellationToken)
+    {
+        await _collectionIndexLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            // The index takes dozens of requests, so it is kept for a day even when set list caching is off.
+            var cachePath = GetCachePath("collections", "index.json");
+            if (TryGetFreshCacheBytes(cachePath, out var bytes, minDays: 1)
+                && JsonSerializer.Deserialize<List<CollectionIndexDto>>(bytes, JsonDefaults.Options) is { } cached)
+            {
+                return cached;
+            }
+
+            var chunks = await GetApiAsync<List<IndexChunkDto>>("/collections", cancellationToken).ConfigureAwait(false) ?? [];
+            var parts = await Task.WhenAll(chunks
+                .Where(static c => c.Path?.StartsWith('/') == true)
+                .Select(c => GetApiAsync<List<CollectionIndexDto>>(c.Path!, cancellationToken))).ConfigureAwait(false);
+            var index = parts.SelectMany(static p => p ?? []).ToList();
+            await WriteJsonCacheAsync(cachePath, index, cancellationToken).ConfigureAwait(false);
+            return index;
+        }
+        finally
+        {
+            _collectionIndexLock.Release();
+        }
     }
 
     private async Task<List<MediuxSet>> FetchShowSetsAsync(string tmdbId, CancellationToken cancellationToken)
@@ -376,12 +492,12 @@ public class MediuxApiClient
         }
     }
 
-    private static List<MediuxSet> MapMovieSets(List<SetDto> dtos, MovieAssetsDto? assets)
+    private static List<MediuxSet> MapTitleSets(List<SetDto> dtos, TitleAssetsDto? assets)
     {
         var result = new List<MediuxSet>(dtos.Count);
         foreach (var dto in dtos)
         {
-            // The asset list also holds collection set artwork, which matches none of the movie's own sets.
+            // A title's asset list only holds its own artwork, so the rest of a collection set is left out.
             AssetDto? Find(List<AssetDto>? list)
                 => list?.FirstOrDefault(a => a.Set?.Id == dto.Id);
 
@@ -491,7 +607,7 @@ public class MediuxApiClient
         return Path.Combine(dir, fileName);
     }
 
-    private bool TryGetFreshCacheBytes(string path, out byte[] bytes)
+    private bool TryGetFreshCacheBytes(string path, out byte[] bytes, int minDays = 0)
     {
         bytes = [];
         if (!TryReadCacheBytes(path, out bytes))
@@ -500,7 +616,7 @@ public class MediuxApiClient
         }
 
         var info = _fileSystem.GetFileSystemInfo(path);
-        var maxDays = GetSetListCacheDays();
+        var maxDays = Math.Max(minDays, GetSetListCacheDays());
         if (maxDays <= 0)
         {
             return false;
@@ -549,7 +665,7 @@ public class MediuxApiClient
 
     private static int GetSetListCacheDays()
     {
-        var days = Plugin.Instance?.Configuration.SetListCacheDays ?? 1;
+        var days = Plugin.Instance?.Configuration.SetListCacheDays ?? 7;
         if (days < 0)
         {
             return 0;

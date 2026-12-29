@@ -16,6 +16,7 @@ export default function (view) {
         ApiClient.getPluginConfiguration(MediuxConfig.pluginUniqueId).then(function (config) {
             page.querySelector('#selectDownloadQuality').value = config.DownloadQuality || 'optimized';
             page.querySelector('#chkMapAlbumArtToBox').checked = !!config.MapAlbumArtToBox;
+            page.querySelector('#chkEnableCollectionImages').checked = !!config.EnableCollectionImages;
             page.querySelector('#chkOnlyPrioritizedAuthors').checked = !!config.OnlyPrioritizedAuthors;
             page.querySelector('#chkEnableUpgradeUntil').checked = !!config.EnableUpgradeUntil;
             page.querySelector('#txtSetDownloadConcurrency').value = clampConcurrency(config.SetDownloadConcurrency);
@@ -477,7 +478,7 @@ function clampConcurrency(value) {
 function clampCacheDays(value) {
     var n = parseInt(value, 10);
     if (!isFinite(n) || isNaN(n)) {
-        return 1;
+        return 7;
     }
     if (n < 0) {
         return 0;
@@ -499,6 +500,7 @@ function saveConfig(page) {
         config.UpgradeUntilIndex = collectUpgradeUntilIndex(priorityList);
         config.DownloadQuality = page.querySelector('#selectDownloadQuality').value;
         config.MapAlbumArtToBox = page.querySelector('#chkMapAlbumArtToBox').checked;
+        config.EnableCollectionImages = page.querySelector('#chkEnableCollectionImages').checked;
         config.SetDownloadConcurrency = clampConcurrency(page.querySelector('#txtSetDownloadConcurrency').value);
         config.SetListCacheDays = clampCacheDays(page.querySelector('#txtSetListCacheDays').value);
         config.RememberBrowseBy = page.querySelector('#chkRememberBrowseBy').checked;

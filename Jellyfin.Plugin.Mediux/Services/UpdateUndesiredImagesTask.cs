@@ -166,6 +166,16 @@ public sealed class UpdateUndesiredImagesTask : IScheduledTask
             sets = _artworkService.FilterSets(sets);
             libraryNeeds = BuildMovieNeeds(config.MapAlbumArtToBox);
         }
+        else if (item is BoxSet && config.EnableCollectionImages)
+        {
+            (sets, _) = await _apiClient.GetCollectionSetsWithPriorAsync(
+                item.Name,
+                item.GetProviderId(MetadataProvider.Tmdb),
+                forceRefresh: false,
+                cancellationToken).ConfigureAwait(false);
+            sets = _artworkService.FilterSets(sets);
+            libraryNeeds = BuildMovieNeeds(config.MapAlbumArtToBox);
+        }
         else
         {
             return 0;
@@ -397,6 +407,11 @@ public sealed class UpdateUndesiredImagesTask : IScheduledTask
 
     private BaseItem? FindLibraryItem(string providerKey)
     {
+        if (providerKey.StartsWith("boxset:", StringComparison.OrdinalIgnoreCase))
+        {
+            return Guid.TryParse(providerKey[7..], out var itemId) ? _libraryManager.GetItemById(itemId) : null;
+        }
+
         if (!TryParseProviderKey(providerKey, out var provider, out var id))
         {
             return null;

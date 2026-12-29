@@ -134,7 +134,7 @@
 					<label class="inputLabel inputLabelUnfocused" for="txtSetListCacheDays">Fanart set list cache (days)</label>
 					<input id="txtSetListCacheDays" type="number" is="emby-input" min="0" max="30" step="1" />
 					<div class="fieldDescription">
-						How long MediUX fanart set responses are reused before refetching. Use 0 to always refetch. Default is 1 day.
+						How long MediUX fanart set responses are reused before refetching. Use 0 to always refetch. Default is 7 days.
 					</div>
 				</div>
 
@@ -156,6 +156,17 @@
 					</label>
 					<div class="fieldDescription checkboxFieldDescription">
 						Download &quot;Album Art&quot; as &quot;Box&quot; image type.
+					</div>
+				</div>
+
+				<div class="checkboxContainer checkboxContainer-withDescription">
+					<label class="emby-checkbox-label">
+						<input id="chkEnableCollectionImages" type="checkbox" is="emby-checkbox" />
+						<span>Get images for collections</span>
+					</label>
+					<div class="fieldDescription checkboxFieldDescription">
+						Use MediUX collection sets for Jellyfin collections. Collections are matched by TMDB id, or by name when they
+						have none (for example &quot;Star Wars&quot; or &quot;Star Trek&quot;).
 					</div>
 				</div>
 
